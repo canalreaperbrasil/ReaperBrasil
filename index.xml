@@ -31,6 +31,21 @@ This script requires the ReaImGui extension. Install via ReaPack (Extensions > R
       </version>
     </reapack>
 
+    <reapack name="ReaStartUp Reaper Brasil.lua" type="script" desc="ReaStartUp Reaper Brasil.lua">
+      <metadata>
+<description>{\rtf1\ansi\deff0
+{\fonttbl{\f0\fswiss\fcharset0 Arial;}}
+\viewkind4\uc1\pard\f0\fs24
+Gerencie a\'e7\'f5es e scripts que devem ser rodados ao iniciar o Reaper. Basta abrir a janela de a\'e7\'f5es, clicar com o bot\'e3o direito do mouse na a\'e7\'e3o que voc\'ea quer adicionar e clicar em "copy selected action command ID". Depois cole essa ID no script e pronto.\par
+Manage actions and scripts that should run when Reaper starts. Open the actions window, right-click on the action you want to add, and click "copy selected action command ID". Then paste this ID into the script, and you're done.\par
+}
+</description>
+</metadata>
+  <version name="1.0" author="Reaper Brasil" time="09-12-2026">
+            <source main="main">https://github.com/canalreaperbrasil/ReaperBrasil/raw/refs/heads/main/Scripts/ReaStartUp%20Reaper%20Brasil.lua</source>
+      </version>
+    </reapack>
+    
      <reapack name="Regravar Rapido.lua" type="script" desc="Regravar Rapido.lua">
       <metadata>
 <description>{\rtf1\ansi\deff0
