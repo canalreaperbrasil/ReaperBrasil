@@ -27,7 +27,7 @@ This script requires the ReaImGui extension. Install via ReaPack (Extensions > R
 }]]></description>
 </metadata>
   <version name="1.0" author="Reaper Brasil" time="09-12-2026">
-            <source main="main">https://github.com/canalreaperbrasil/ReaperBrasil/blob/main/Scripts/Reatimer%20Reaper%20Brasil.lua</source>
+<source main="main">https://github.com/canalreaperbrasil/ReaperBrasil/raw/refs/heads/main/Scripts/Reatimer%20Reaper%20Brasil.lua</source>
       </version>
     </reapack>
 
