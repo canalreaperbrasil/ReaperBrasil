@@ -1,6 +1,6 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.0 (ReaImGui Interface)
+  Version 1.1 (ReaImGui Interface)
 
   Logs each work session separately.
 - Detects tab switching
@@ -209,7 +209,7 @@ local function save_record(session, end_epoch, end_precise)
 end
 
 --------------------------------------------------
--- SESSION CONTROL, PAUSE & DELETION
+-- SESSION CONTROL, PAUSE, RESET & DELETION
 --------------------------------------------------
 
 local function start_session(proj, full_path, now)
@@ -243,6 +243,18 @@ local function toggle_pause()
   end
 end
 
+local function reset_current_session()
+  if not current_session then return end
+  local now = reaper.time_precise()
+  local epoch = os.time()
+
+  current_session.start_epoch = epoch
+  current_session.last_resume_precise = now
+  current_session.accumulated_active = 0
+  current_session.date_start = os.date("%d/%m/%Y", epoch)
+  current_session.time_start = os.date("%H:%M:%S", epoch)
+end
+
 local function finish_session(now)
   if not current_session then return end
   save_record(current_session, os.time(), now)
@@ -273,13 +285,7 @@ local function delete_project_history(target_guid)
   projects[target_guid] = nil
 
   if current_session and current_session.guid == target_guid then
-    local now = reaper.time_precise()
-    local epoch = os.time()
-    current_session.start_epoch = epoch
-    current_session.last_resume_precise = now
-    current_session.accumulated_active = 0
-    current_session.date_start = os.date("%d/%m/%Y", epoch)
-    current_session.time_start = os.date("%H:%M:%S", epoch)
+    reset_current_session()
   end
 end
 
@@ -360,7 +366,7 @@ local function draw_ui()
         reaper.ImGui_TextColored(ctx, 0x8B949EFF, "ACTIVE PROJECT")
       end
 
-      -- Project Name + PAUSE / RESUME button on the same line
+      -- Project Name + RESET & PAUSE / RESUME buttons on the same line
       reaper.ImGui_PushFont(ctx, font_title)
       reaper.ImGui_TextColored(ctx, 0x4CE87AFF, current_name)
       reaper.ImGui_PopFont(ctx)
@@ -368,9 +374,27 @@ local function draw_ui()
       if current_session then
         reaper.ImGui_SameLine(ctx)
         local card_avail_w = reaper.ImGui_GetContentRegionAvail(ctx)
-        local pause_btn_w = 96
-        reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + card_avail_w - pause_btn_w)
+        local reset_btn_w = 72
+        local pause_btn_w = 90
+        local gap_w = 8
+        local total_btns_w = reset_btn_w + gap_w + pause_btn_w
 
+        reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + card_avail_w - total_btns_w)
+
+        -- RESET button
+        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x353B47FF)
+        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x495161FF)
+        reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x262B33FF)
+        if reaper.ImGui_Button(ctx, "RESET", reset_btn_w, 24) then
+          reset_current_session()
+        end
+        if reaper.ImGui_IsItemHovered(ctx) then
+          reaper.ImGui_SetTooltip(ctx, "Reset current session timer")
+        end
+        reaper.ImGui_PopStyleColor(ctx, 3)
+
+        -- PAUSE / RESUME button
+        reaper.ImGui_SameLine(ctx, 0, gap_w)
         if current_session.is_paused then
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x267A44FF)
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x329E58FF)
