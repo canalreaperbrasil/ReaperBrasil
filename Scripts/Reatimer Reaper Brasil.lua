@@ -1,6 +1,6 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.1 (ReaImGui Interface)
+  Version 1.2 (ReaImGui Interface)
 
   Logs each work session separately.
 - Detects tab switching
@@ -209,6 +209,70 @@ local function save_record(session, end_epoch, end_precise)
 end
 
 --------------------------------------------------
+-- MIGRATE UNSAVED PROJECT WHEN SAVED FOR FIRST TIME
+--------------------------------------------------
+
+local function migrate_unsaved_project(old_guid, new_guid, new_name)
+  -- Atualiza registros no arquivo TSV caso ja existam blocos salvos desse Untitled Project
+  local f = io.open(file_path, "r")
+  if f then
+    local updated_lines = {}
+    local changed = false
+
+    for line in f:lines() do
+      local guid, name, date_start, time_start,
+            date_end, time_end, duration =
+        line:match(
+          "^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([%d%.]+)$"
+        )
+
+      if guid == old_guid and duration then
+        updated_lines[#updated_lines + 1] = string.format(
+          "%s\t%s\t%s\t%s\t%s\t%s\t%s",
+          clean(new_guid),
+          clean(new_name),
+          date_start,
+          time_start,
+          date_end,
+          time_end,
+          duration
+        )
+        changed = true
+      else
+        updated_lines[#updated_lines + 1] = line
+      end
+    end
+    f:close()
+
+    if changed then
+      local fw = io.open(file_path, "w")
+      if fw then
+        for _, line in ipairs(updated_lines) do
+          fw:write(line .. "\n")
+        end
+        fw:close()
+      end
+    end
+  end
+
+  -- Transfere tempo acumulado na memoria para o novo projeto e remove o antigo
+  if projects[old_guid] then
+    if not projects[new_guid] then
+      projects[new_guid] = { name = new_name, seconds = 0 }
+    end
+    projects[new_guid].name = new_name
+    projects[new_guid].seconds = projects[new_guid].seconds + projects[old_guid].seconds
+    projects[old_guid] = nil
+  end
+
+  -- Se a janela de Log estava aberta para esse projeto, atualiza o alvo
+  if log_target_guid == old_guid then
+    log_target_guid = new_guid
+    log_target_name = new_name
+  end
+end
+
+--------------------------------------------------
 -- SESSION CONTROL, PAUSE, RESET & DELETION
 --------------------------------------------------
 
@@ -217,6 +281,7 @@ local function start_session(proj, full_path, now)
   local epoch = os.time()
 
   current_session = {
+    proj = proj,
     guid = guid,
     name = name,
     start_epoch = epoch,
@@ -347,7 +412,7 @@ local function draw_ui()
 
   reaper.ImGui_SetNextWindowSizeConstraints(ctx, 410, 395, 1200, 1200)
   reaper.ImGui_SetNextWindowSize(ctx, 520, 465, reaper.ImGui_Cond_FirstUseEver())
-  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.0', true, reaper.ImGui_WindowFlags_NoScrollbar())
+  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.2', true, reaper.ImGui_WindowFlags_NoScrollbar())
 
   if visible then
     -- HEADER
@@ -715,7 +780,16 @@ local function loop()
   if proj then
     local guid, name = get_project_info(proj, full_path)
 
-    if not current_session or current_session.guid ~= guid then
+    if not current_session then
+      start_session(proj, full_path, now)
+    elseif current_session.proj == proj and current_session.guid:match("^unsaved_") and not guid:match("^unsaved_") then
+      -- Mesma aba que era Untitled Project foi salva pela primeira vez: migra e continua contando
+      local old_guid = current_session.guid
+      migrate_unsaved_project(old_guid, guid, name)
+      current_session.guid = guid
+      current_session.name = name
+      current_name = name
+    elseif current_session.guid ~= guid then
       finish_session(now)
       start_session(proj, full_path, now)
     else
@@ -749,3 +823,4 @@ if proj then
 end
 
 loop()
+
