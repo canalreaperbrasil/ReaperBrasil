@@ -1,6 +1,6 @@
 --[[
-  SESSION TIMER - REAPER BRASIL
-  Version 3.2 (ReaImGui Interface)
+  ReaTimer by Reaper Brasil
+  Version 1.0 (ReaImGui Interface)
 
   Logs each work session separately.
 - Detects tab switching
@@ -339,7 +339,7 @@ local function draw_ui()
   push_theme()
   reaper.ImGui_PushFont(ctx, font_main)
 
-  reaper.ImGui_SetNextWindowSizeConstraints(ctx, 380, 340, 1200, 1200)
+  reaper.ImGui_SetNextWindowSizeConstraints(ctx, 410, 395, 1200, 1200)
   reaper.ImGui_SetNextWindowSize(ctx, 520, 465, reaper.ImGui_Cond_FirstUseEver())
   local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.0', true, reaper.ImGui_WindowFlags_NoScrollbar())
 
@@ -465,8 +465,8 @@ local function draw_ui()
 
     -- SCROLLABLE TABLE (Always leaves room for the footer line below)
     local _, avail_h = reaper.ImGui_GetContentRegionAvail(ctx)
-    local footer_reserve = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) + 6
-    local table_h = math.max(60, avail_h - footer_reserve)
+    local footer_reserve = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) + 10
+    local table_h = math.max(85, avail_h - footer_reserve)
 
     local table_flags = reaper.ImGui_TableFlags_RowBg() |
                         reaper.ImGui_TableFlags_BordersOuter() |
@@ -591,9 +591,10 @@ local function draw_ui()
     end
 
     reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
-    reaper.ImGui_SetNextWindowSize(ctx, 460, 320, reaper.ImGui_Cond_Appearing())
+    reaper.ImGui_SetNextWindowSizeConstraints(ctx, 410, 260, 1200, 1200)
+    reaper.ImGui_SetNextWindowSize(ctx, 460, 320, reaper.ImGui_Cond_FirstUseEver())
 
-    if reaper.ImGui_BeginPopupModal(ctx, "Session Log", nil) then
+    if reaper.ImGui_BeginPopupModal(ctx, "Session Log", nil, reaper.ImGui_WindowFlags_NoScrollbar()) then
       reaper.ImGui_TextColored(ctx, 0x4CE87AFF, log_target_name)
       reaper.ImGui_Spacing(ctx)
 
