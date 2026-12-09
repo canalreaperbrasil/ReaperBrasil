@@ -18,6 +18,19 @@ IMPORTANTE: \'e9 necess\'e1rio instalar a extens\'e3o SWS para funcionar.\par
       </version>
     </reapack>
 
+    <reapack name="Reatimer Reaper Brasil.lua" type="script" desc="Reatimer Reaper Brasil.lua">
+      <metadata>
+<description><![CDATA[{\rtf1\ansi\deff0{\fonttbl{\f0 \fswiss Helvetica;}{\f1 \fmodern Courier;}}
+\f0\fs22 A timer that tells you how much time you spent in each Reaper session.\par
+\par
+This script requires the ReaImGui extension. Install via ReaPack (Extensions > ReaPack > Browse packages > ReaImGui) and restart REAPER.\par
+}]]></description>
+</metadata>
+  <version name="1.0" author="Reaper Brasil" time="09-12-2026">
+            <source main="main">https://github.com/canalreaperbrasil/ReaperBrasil/blob/main/Scripts/Reatimer%20Reaper%20Brasil.lua</source>
+      </version>
+    </reapack>
+
      <reapack name="Regravar Rapido.lua" type="script" desc="Regravar Rapido.lua">
       <metadata>
 <description>{\rtf1\ansi\deff0
