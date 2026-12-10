@@ -1,6 +1,6 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.4 (ReaImGui Interface)
+  Version 1.5 (ReaImGui Interface - PT/EN Bilingual)
 
   Logs each work session separately.
 - Detects tab switching
@@ -8,9 +8,11 @@
 - Calculates duration of each period
 - Accumulates total time per project
 - Saves history to a TSV file
-- Exports and opens session log as PDF in the project folder
-- Minimizes into a compact full-area draggable pill in the top-right corner of REAPER
-- Option to Load on REAPER startup safely via __startup.lua
+- Exports and opens session log as PDF in the project folder (matches active PT/EN language)
+- Minimizes into a compact full-area draggable pill with persistent viewport-clamped position
+- Smart optional Idle Auto-Pause (5 / 10 / 15 min) with dead-time subtraction & auto-restore window
+- Option to Load on REAPER startup safely via __startup.lua (starts minimized on REAPER boot)
+- Instant PT / EN language switcher
 - Modern interface with ReaImGui
 
   Requirement: ReaImGui extension installed via ReaPack
@@ -22,9 +24,10 @@
 local imgui_path = reaper.GetResourcePath() .. '/Scripts/ReaTeam Extensions/API/imgui.lua'
 if not reaper.file_exists(imgui_path) then
   reaper.ShowMessageBox(
-    "This script requires the ReaImGui extension.\n\n" ..
+    "This script requires the ReaImGui extension.\n" ..
+    "Este script requer a extensão ReaImGui.\n\n" ..
     "Install via ReaPack (Extensions > ReaPack > Browse packages > ReaImGui) and restart REAPER.",
-    "Reaper Brasil - Missing Requirement", 0
+    "Reaper Brasil - Missing Requirement / Requisito Ausente", 0
   )
   return
 end
@@ -41,10 +44,144 @@ local file_path = reaper.GetResourcePath() .. "/" .. FILE_NAME
 local STARTUP_TAG_BEGIN = "-- [REATIMER_STARTUP_BEGIN]"
 local STARTUP_TAG_END   = "-- [REATIMER_STARTUP_END]"
 
+--------------------------------------------------
+-- LOCALIZATION (PT / EN) & STATE VARIABLES
+--------------------------------------------------
+
+local current_lang = reaper.GetExtState("ReaperBrasil_ReaTimer", "language")
+if current_lang ~= "PT" and current_lang ~= "EN" then
+  current_lang = "EN"
+end
+
+local STRINGS = {
+  EN = {
+    no_active_project      = "No active project",
+    untitled_project       = "Untitled Project",
+    load_on_startup        = "Load on Reaper startup",
+    load_on_startup_tip    = "Automatically launch ReaTimer when REAPER starts (__startup.lua)",
+    lang_tip               = "Switch interface and PDF report language (Português / English)",
+    active_project         = "ACTIVE PROJECT",
+    active_project_paused  = "ACTIVE PROJECT (PAUSED)",
+    active_project_idle    = "ACTIVE PROJECT (PAUSED - IDLE)",
+    reset_btn              = "RESET",
+    reset_btn_tip          = "Reset current session timer",
+    pause_btn              = "PAUSE",
+    resume_btn             = "RESUME",
+    started_fmt            = "  |  Started: %s at %s",
+    total_per_project      = "TOTAL ACCUMULATED TIME PER PROJECT",
+    clear_history          = "Clear History",
+    col_project            = "Project",
+    col_total_time         = "Total Time",
+    delete_record_tip      = "Delete this project's record",
+    log_btn                = "Log",
+    view_log_tip           = "View session log",
+    file_label             = "File: ",
+    idle_checkbox          = "Auto-pause idle",
+    idle_checkbox_tip      = "Pause automatically if REAPER is stopped and no mouse/keyboard/project activity occurs",
+    idle_cycle_tip         = "Click to switch idle timeout (5 / 10 / 15 min)",
+    confirm_clear_title    = "Confirm Clear",
+    confirm_clear_msg1     = "Are you sure you want to delete ALL saved history?",
+    confirm_clear_msg2     = "This will reset the current timer and cannot be undone.",
+    yes_clear_all          = "Yes, clear all",
+    cancel_btn             = "Cancel",
+    session_log_title      = "Session Log",
+    col_date               = "Date",
+    col_start              = "Start",
+    col_end                = "End",
+    col_duration           = "Duration",
+    status_paused          = "Paused",
+    status_paused_idle     = "Paused (Idle)",
+    status_active          = "Active",
+    entries_total_fmt      = "Entries: %d  |  Total: %s",
+    pdf_saved_msg          = "PDF saved in project's folder",
+    pdf_error_msg          = "Error saving PDF",
+    pdf_tip                = "Export and open log PDF",
+    close_btn              = "Close",
+    pill_tip_suffix        = " — Click to restore or drag anywhere to move",
+    err_save_history       = "Could not save history:\n",
+    err_clear_file         = "Could not clear file:\n",
+    -- PDF Strings
+    pdf_file_suffix        = " - Session Log.pdf",
+    pdf_header_title       = "REATIMER - SESSION LOG",
+    pdf_project_prefix     = "Project: ",
+    pdf_generated_fmt      = "Generated on %s at %s  |  Reaper Brasil",
+    pdf_cont_fmt           = "REATIMER - SESSION LOG  |  %s (cont.)",
+    pdf_col_date           = "DATE",
+    pdf_col_start          = "START",
+    pdf_col_end            = "END",
+    pdf_col_duration       = "DURATION",
+    pdf_summary_fmt        = "Total Sessions: %d    |    Total Accumulated Time: %s",
+    pdf_page_fmt           = "Page %d of %d"
+  },
+  PT = {
+    no_active_project      = "Nenhum projeto ativo",
+    untitled_project       = "Projeto sem título",
+    load_on_startup        = "Iniciar com o Reaper",
+    load_on_startup_tip    = "Abrir o ReaTimer automaticamente ao iniciar o REAPER (__startup.lua)",
+    lang_tip               = "Alternar idioma da interface e do relatório PDF (Português / English)",
+    active_project         = "PROJETO ATIVO",
+    active_project_paused  = "PROJETO ATIVO (PAUSADO)",
+    active_project_idle    = "PROJETO ATIVO (PAUSADO POR OCIOSIDADE)",
+    reset_btn              = "ZERAR",
+    reset_btn_tip          = "Zerar cronômetro da sessão atual",
+    pause_btn              = "PAUSAR",
+    resume_btn             = "RETOMAR",
+    started_fmt            = "  |  Início: %s às %s",
+    total_per_project      = "TEMPO TOTAL ACUMULADO POR PROJETO",
+    clear_history          = "Limpar Histórico",
+    col_project            = "Projeto",
+    col_total_time         = "Tempo Total",
+    delete_record_tip      = "Excluir registro deste projeto",
+    log_btn                = "Log",
+    view_log_tip           = "Ver histórico de sessões",
+    file_label             = "Arquivo: ",
+    idle_checkbox          = "Pausa por ociosidade",
+    idle_checkbox_tip      = "Pausar automaticamente se o REAPER estiver parado e sem atividade de mouse, teclado ou edição",
+    idle_cycle_tip         = "Clique para alternar o tempo limite (5 / 10 / 15 min)",
+    confirm_clear_title    = "Confirmar Limpeza",
+    confirm_clear_msg1     = "Tem certeza que deseja apagar TODO o histórico salvo?",
+    confirm_clear_msg2     = "Isso zerará o cronômetro atual e não poderá ser desfeito.",
+    yes_clear_all          = "Sim, apagar tudo",
+    cancel_btn             = "Cancelar",
+    session_log_title      = "Histórico de Sessões",
+    col_date               = "Data",
+    col_start              = "Início",
+    col_end                = "Fim",
+    col_duration           = "Duração",
+    status_paused          = "Pausado",
+    status_paused_idle     = "Pausado (Ociosidade)",
+    status_active          = "Ativo",
+    entries_total_fmt      = "Sessões: %d  |  Total: %s",
+    pdf_saved_msg          = "PDF salvo na pasta do projeto",
+    pdf_error_msg          = "Erro ao salvar o PDF",
+    pdf_tip                = "Exportar e abrir relatório em PDF",
+    close_btn              = "Fechar",
+    pill_tip_suffix        = " — Clique para restaurar ou arraste para mover",
+    err_save_history       = "Não foi possível salvar o histórico:\n",
+    err_clear_file         = "Não foi possível limpar o arquivo:\n",
+    -- PDF Strings
+    pdf_file_suffix        = " - Relatório de Sessões.pdf",
+    pdf_header_title       = "REATIMER - RELATÓRIO DE SESSÕES",
+    pdf_project_prefix     = "Projeto: ",
+    pdf_generated_fmt      = "Gerado em %s às %s  |  Reaper Brasil",
+    pdf_cont_fmt           = "REATIMER - RELATÓRIO DE SESSÕES  |  %s (cont.)",
+    pdf_col_date           = "DATA",
+    pdf_col_start          = "INÍCIO",
+    pdf_col_end            = "FIM",
+    pdf_col_duration       = "DURAÇÃO",
+    pdf_summary_fmt        = "Total de Sessões: %d    |    Tempo Total Acumulado: %s",
+    pdf_page_fmt           = "Página %d de %d"
+  }
+}
+
+local function tr(key)
+  return (STRINGS[current_lang] and STRINGS[current_lang][key]) or STRINGS.EN[key] or key
+end
+
 local projects = {}
 local current_session = nil
 local closed = false
-local current_name = "No active project"
+local current_name = tr("no_active_project")
 local open_reset_popup = false
 local open_log_popup = false
 local log_target_guid = nil
@@ -56,15 +193,88 @@ local is_minimized = false
 local expand_next_frame = false
 local load_on_startup = false
 
--- Pill drag/click state
+-- Idle auto-pause settings & activity tracking state
+local idle_enabled = (reaper.GetExtState("ReaperBrasil_ReaTimer", "idle_enabled") == "1")
+local idle_minutes = tonumber(reaper.GetExtState("ReaperBrasil_ReaTimer", "idle_minutes")) or 5
+if idle_minutes ~= 5 and idle_minutes ~= 10 and idle_minutes ~= 15 then
+  idle_minutes = 5
+end
+
+local last_activity_precise = reaper.time_precise()
+local last_mouse_x, last_mouse_y = nil, nil
+local last_proj_state_count = nil
+local last_edit_cursor_pos = nil
+
+local function save_idle_settings()
+  reaper.SetExtState("ReaperBrasil_ReaTimer", "idle_enabled", idle_enabled and "1" or "0", true)
+  reaper.SetExtState("ReaperBrasil_ReaTimer", "idle_minutes", tostring(idle_minutes), true)
+end
+
+local function cycle_idle_minutes()
+  if idle_minutes == 5 then
+    idle_minutes = 10
+  elseif idle_minutes == 10 then
+    idle_minutes = 15
+  else
+    idle_minutes = 5
+  end
+  save_idle_settings()
+  last_activity_precise = reaper.time_precise()
+end
+
+local function set_language(lang)
+  if lang ~= "PT" and lang ~= "EN" then return end
+  current_lang = lang
+  reaper.SetExtState("ReaperBrasil_ReaTimer", "language", lang, true)
+
+  -- Update untitled project display name dynamically if active
+  if not current_session then
+    current_name = tr("no_active_project")
+  elseif current_session.guid:match("^unsaved_") then
+    current_session.name = tr("untitled_project")
+    current_name = current_session.name
+    if projects[current_session.guid] then
+      projects[current_session.guid].name = current_session.name
+    end
+  end
+  for guid, p in pairs(projects) do
+    if guid:match("^unsaved_") then
+      p.name = tr("untitled_project")
+    end
+  end
+end
+
+-- Pill drag/click & persistent position state
 local pill_pressing = false
 local pill_dragging = false
 local pill_mouse_start_x = 0
 local pill_mouse_start_y = 0
 local pill_win_start_x = 0
 local pill_win_start_y = 0
-local pill_custom_x = nil
-local pill_custom_y = nil
+
+local saved_pill_x = tonumber(reaper.GetExtState("ReaperBrasil_ReaTimer", "pill_x"))
+local saved_pill_y = tonumber(reaper.GetExtState("ReaperBrasil_ReaTimer", "pill_y"))
+local pill_custom_x = saved_pill_x
+local pill_custom_y = saved_pill_y
+
+local function save_pill_position()
+  if pill_custom_x and pill_custom_y then
+    reaper.SetExtState("ReaperBrasil_ReaTimer", "pill_x", string.format("%.0f", pill_custom_x), true)
+    reaper.SetExtState("ReaperBrasil_ReaTimer", "pill_y", string.format("%.0f", pill_custom_y), true)
+  end
+end
+
+local function clamp_pill_position(x, y, pill_w, pill_h, vp_x, vp_y, vp_w, vp_h)
+  local margin = 4
+  local min_x = vp_x + margin
+  local min_y = vp_y + margin
+  local max_x = math.max(min_x, vp_x + vp_w - pill_w - margin)
+  local max_y = math.max(min_y, vp_y + vp_h - pill_h - margin)
+
+  x = math.min(max_x, math.max(min_x, x))
+  y = math.min(max_y, math.max(min_y, y))
+  return x, y
+end
 
 -- ReaImGui context initialization
 local ctx = reaper.ImGui_CreateContext('Session Timer - Reaper Brasil')
@@ -132,7 +342,6 @@ local function set_load_on_startup(enable)
     if s_idx and e_end and e_end > s_idx then
       local before = existing_content:sub(1, s_idx - 1)
       local after  = existing_content:sub(e_end + 1)
-      -- Clean up extra blank lines around the removed block without touching surrounding code
       before = before:gsub("[\r\n]+$", "")
       after  = after:gsub("^[\r\n]+", "")
 
@@ -154,7 +363,6 @@ local function set_load_on_startup(enable)
     return true
   end
 
-  -- Enable: build self-contained block with persistent action ID
   local cmd_str = get_persistent_command_id()
   if not cmd_str then
     return false
@@ -166,6 +374,7 @@ local function set_load_on_startup(enable)
     "do",
     string.format('  local cmd_id = reaper.NamedCommandLookup("%s")', cmd_str),
     "  if cmd_id > 0 then",
+    '    reaper.SetExtState("ReaperBrasil_ReaTimer", "boot_minimized", "1", false)',
     "    reaper.Main_OnCommand(cmd_id, 0)",
     "  end",
     "end",
@@ -222,7 +431,7 @@ local function get_project_info(proj, full_path)
     name = name:gsub("%.[Rr][Pp][Pp]$", "")
     id = full_path:lower()
   else
-    name = "Untitled Project"
+    name = tr("untitled_project")
     id = "unsaved_" .. tostring(proj)
   end
 
@@ -315,8 +524,16 @@ end
 
 local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
   local folder, sep = resolve_project_folder(target_guid)
-  local safe_filename = (project_name ~= "" and project_name or "Project"):gsub('[\\/:*?"<>|]', "_")
-  local out_path = folder .. sep .. safe_filename .. " - Session Log.pdf"
+  local safe_filename = (project_name ~= "" and project_name or tr("col_project")):gsub('[\\/:*?"<>|]', "_")
+
+  -- Remove previous PDF in the other language if it exists in the same folder
+  local other_suffix = (current_lang == "PT") and STRINGS.EN.pdf_file_suffix or STRINGS.PT.pdf_file_suffix
+  local other_path = folder .. sep .. safe_filename .. other_suffix
+  if reaper.file_exists(other_path) then
+    os.remove(other_path)
+  end
+
+  local out_path = folder .. sep .. safe_filename .. tr("pdf_file_suffix")
 
   local page_w, page_h = 595, 842
   local margin_x = 50
@@ -359,10 +576,10 @@ local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
 
   local function draw_table_header(y)
     draw_rect(margin_x, y - 6, page_w - (margin_x * 2), 22, 0.15, 0.17, 0.21)
-    draw_text("F2", 10, col_date_x,  y + 1, "DATE",     1, 1, 1)
-    draw_text("F2", 10, col_start_x, y + 1, "START",    1, 1, 1)
-    draw_text("F2", 10, col_end_x,   y + 1, "END",      1, 1, 1)
-    draw_text("F2", 10, col_dur_x,   y + 1, "DURATION", 1, 1, 1)
+    draw_text("F2", 10, col_date_x,  y + 1, tr("pdf_col_date"),     1, 1, 1)
+    draw_text("F2", 10, col_start_x, y + 1, tr("pdf_col_start"),    1, 1, 1)
+    draw_text("F2", 10, col_end_x,   y + 1, tr("pdf_col_end"),      1, 1, 1)
+    draw_text("F2", 10, col_dur_x,   y + 1, tr("pdf_col_duration"), 1, 1, 1)
     return y - 24
   end
 
@@ -374,16 +591,20 @@ local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
 
     local y = top_y
     if is_first then
-      draw_text("F2", 18, margin_x, y, "REATIMER - SESSION LOG", 0.10, 0.12, 0.16)
+      draw_text("F2", 18, margin_x, y, tr("pdf_header_title"), 0.10, 0.12, 0.16)
       y = y - 22
-      draw_text("F2", 13, margin_x, y, "Project: " .. project_name, 0.12, 0.48, 0.24)
+      draw_text("F2", 13, margin_x, y, tr("pdf_project_prefix") .. project_name, 0.12, 0.48, 0.24)
       y = y - 16
-      draw_text("F1", 9, margin_x, y, "Generated on " .. os.date("%d/%m/%Y at %H:%M:%S") .. "  |  Reaper Brasil", 0.42, 0.45, 0.50)
+      draw_text(
+        "F1", 9, margin_x, y,
+        string.format(tr("pdf_generated_fmt"), os.date("%d/%m/%Y"), os.date("%H:%M:%S")),
+        0.42, 0.45, 0.50
+      )
       y = y - 14
       draw_line(margin_x, y, page_w - margin_x, y, 1.0, 0.78, 0.80, 0.84)
       y = y - 26
     else
-      draw_text("F1", 9, margin_x, y, "REATIMER - SESSION LOG  |  " .. project_name .. " (cont.)", 0.45, 0.48, 0.52)
+      draw_text("F1", 9, margin_x, y, string.format(tr("pdf_cont_fmt"), project_name), 0.45, 0.48, 0.52)
       y = y - 20
     end
 
@@ -401,15 +622,15 @@ local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
       draw_rect(margin_x, y - 5, page_w - (margin_x * 2), 19, 0.95, 0.96, 0.97)
     end
 
-    local tr, tg, tb = 0.14, 0.16, 0.20
+    local tr_c, tg_c, tb_c = 0.14, 0.16, 0.20
     if entry.is_current then
-      tr, tg, tb = 0.10, 0.50, 0.24
+      tr_c, tg_c, tb_c = 0.10, 0.50, 0.24
     end
 
-    draw_text("F1", 10, col_date_x,  y, entry.date_start, tr, tg, tb)
-    draw_text("F1", 10, col_start_x, y, entry.time_start, tr, tg, tb)
-    draw_text("F1", 10, col_end_x,   y, entry.time_end,   tr, tg, tb)
-    draw_text("F3", 10, col_dur_x,   y, format_time(entry.duration), tr, tg, tb)
+    draw_text("F1", 10, col_date_x,  y, entry.date_start, tr_c, tg_c, tb_c)
+    draw_text("F1", 10, col_start_x, y, entry.time_start, tr_c, tg_c, tb_c)
+    draw_text("F1", 10, col_end_x,   y, entry.time_end,   tr_c, tg_c, tb_c)
+    draw_text("F3", 10, col_dur_x,   y, format_time(entry.duration), tr_c, tg_c, tb_c)
 
     draw_line(margin_x, y - 5, page_w - margin_x, y - 5, 0.3, 0.88, 0.90, 0.92)
     y = y - 20
@@ -422,7 +643,7 @@ local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
   draw_line(margin_x, y + 12, page_w - margin_x, y + 12, 1.0, 0.20, 0.22, 0.27)
   draw_text(
     "F2", 11, margin_x + 4, y - 4,
-    string.format("Total Sessions: %d    |    Total Accumulated Time: %s", #logs, format_time(total_seconds)),
+    string.format(tr("pdf_summary_fmt"), #logs, format_time(total_seconds)),
     0.10, 0.12, 0.16
   )
 
@@ -444,9 +665,10 @@ local function export_log_to_pdf(target_guid, project_name, logs, total_seconds)
 
   local page_ids = {}
   for p_idx, stream in ipairs(pages_streams) do
+    local page_label = string.format(tr("pdf_page_fmt"), p_idx, #pages_streams)
     local footer_op = string.format(
-      "\nBT /F1 8 Tf 0.50 0.52 0.56 rg 1 0 0 1 %.2f 35.00 Tm (Page %d of %d) Tj ET",
-      page_w - margin_x - 52, p_idx, #pages_streams
+      "\nBT /F1 8 Tf 0.50 0.52 0.56 rg 1 0 0 1 %.2f 35.00 Tm (%s) Tj ET",
+      page_w - margin_x - 62, pdf_escape_text(page_label)
     )
     local full_stream = stream .. footer_op
     local content_id = add_obj(string.format("<< /Length %d >>\nstream\n%s\nendstream", #full_stream, full_stream))
@@ -514,10 +736,11 @@ local function load_data()
       )
 
     if guid and duration then
+      local display_name = guid:match("^unsaved_") and tr("untitled_project") or name
       if not projects[guid] then
-        projects[guid] = { name = name, seconds = 0 }
+        projects[guid] = { name = display_name, seconds = 0 }
       end
-      projects[guid].name = name
+      projects[guid].name = display_name
       projects[guid].seconds = projects[guid].seconds + tonumber(duration)
     end
   end
@@ -551,11 +774,16 @@ local function get_project_logs(target_guid)
   end
 
   if current_session and current_session.guid == target_guid then
+    local status_str = tr("status_active")
+    if current_session.is_paused then
+      status_str = current_session.paused_by_idle and tr("status_paused_idle") or tr("status_paused")
+    end
+
     logs[#logs + 1] = {
       date_start = current_session.date_start,
       time_start = current_session.time_start,
       date_end = "",
-      time_end = current_session.is_paused and "Paused" or "Active",
+      time_end = status_str,
       duration = get_session_elapsed(current_session),
       is_current = true
     }
@@ -578,7 +806,7 @@ local function save_record(session, end_epoch, end_precise)
   local f = io.open(file_path, "a")
   if not f then
     reaper.ShowMessageBox(
-      "Could not save history:\n" .. file_path,
+      tr("err_save_history") .. file_path,
       "Reaper Brasil", 0
     )
     return
@@ -675,7 +903,7 @@ local function migrate_unsaved_project(old_guid, new_guid, new_name)
 end
 
 --------------------------------------------------
--- SESSION CONTROL, PAUSE, RESET & DELETION
+-- SESSION CONTROL, IDLE DETECTION, PAUSE & RESET
 --------------------------------------------------
 
 local function start_session(proj, full_path, now)
@@ -690,11 +918,15 @@ local function start_session(proj, full_path, now)
     last_resume_precise = now,
     accumulated_active = 0,
     is_paused = false,
+    paused_by_idle = false,
     date_start = os.date("%d/%m/%Y", epoch),
     time_start = os.date("%H:%M:%S", epoch)
   }
 
   current_name = name
+  last_activity_precise = now
+  last_proj_state_count = reaper.GetProjectStateChangeCount(proj)
+  last_edit_cursor_pos = reaper.GetCursorPosition()
 end
 
 local function toggle_pause()
@@ -704,9 +936,86 @@ local function toggle_pause()
   if current_session.is_paused then
     current_session.last_resume_precise = now
     current_session.is_paused = false
+    current_session.paused_by_idle = false
+    last_activity_precise = now
   else
     current_session.accumulated_active = current_session.accumulated_active + (now - current_session.last_resume_precise)
     current_session.is_paused = true
+    current_session.paused_by_idle = false
+  end
+end
+
+local function trigger_idle_pause(now, idle_limit_sec)
+  if not current_session or current_session.is_paused then return end
+
+  local active_since_resume = now - current_session.last_resume_precise
+  local valid_active = math.max(0, active_since_resume - idle_limit_sec)
+  current_session.accumulated_active = current_session.accumulated_active + valid_active
+  current_session.is_paused = true
+  current_session.paused_by_idle = true
+
+  -- Restore full window if currently minimized to pill
+  if is_minimized then
+    is_minimized = false
+    expand_next_frame = true
+    pill_pressing = false
+    pill_dragging = false
+  end
+end
+
+local function check_user_activity(proj, now)
+  local active = false
+
+  -- 1. Transport playing or recording
+  local play_state = reaper.GetPlayState()
+  if (play_state & 1) ~= 0 or (play_state & 4) ~= 0 then
+    active = true
+  end
+
+  -- 2. Any keyboard shortcut, edit, FX tweak, undo/redo, selection or project state change
+  if proj then
+    local state_cnt = reaper.GetProjectStateChangeCount(proj)
+    if last_proj_state_count == nil then
+      last_proj_state_count = state_cnt
+    elseif state_cnt ~= last_proj_state_count then
+      last_proj_state_count = state_cnt
+      active = true
+    end
+  end
+
+  -- 3. Edit cursor navigation via keyboard arrows or actions
+  local cursor_pos = reaper.GetCursorPosition()
+  if last_edit_cursor_pos == nil then
+    last_edit_cursor_pos = cursor_pos
+  elseif math.abs(cursor_pos - last_edit_cursor_pos) > 1e-6 then
+    last_edit_cursor_pos = cursor_pos
+    active = true
+  end
+
+  -- 4. Mouse movement or clicks
+  local mx, my = reaper.ImGui_GetMousePos(ctx)
+  if mx and my then
+    if last_mouse_x == nil or last_mouse_y == nil then
+      last_mouse_x, last_mouse_y = mx, my
+    elseif math.abs(mx - last_mouse_x) >= 1 or math.abs(my - last_mouse_y) >= 1 then
+      last_mouse_x, last_mouse_y = mx, my
+      active = true
+    end
+  end
+
+  if reaper.ImGui_IsMouseDown(ctx, 0) or reaper.ImGui_IsMouseDown(ctx, 1) or reaper.ImGui_IsMouseDown(ctx, 2) then
+    active = true
+  end
+
+  if active then
+    last_activity_precise = now
+  end
+
+  if idle_enabled and current_session and not current_session.is_paused then
+    local limit_sec = idle_minutes * 60
+    if (now - last_activity_precise) >= limit_sec then
+      trigger_idle_pause(now, limit_sec)
+    end
   end
 end
 
@@ -718,8 +1027,10 @@ local function reset_current_session()
   current_session.start_epoch = epoch
   current_session.last_resume_precise = now
   current_session.accumulated_active = 0
+  current_session.paused_by_idle = false
   current_session.date_start = os.date("%d/%m/%Y", epoch)
   current_session.time_start = os.date("%H:%M:%S", epoch)
+  last_activity_precise = now
 end
 
 local function finish_session(now)
@@ -762,7 +1073,7 @@ local function execute_reset()
     f:close()
   else
     reaper.ShowMessageBox(
-      "Could not clear file:\n" .. file_path,
+      tr("err_clear_file") .. file_path,
       "Reaper Brasil", 0
     )
     return
@@ -775,7 +1086,7 @@ local function execute_reset()
   if proj then
     start_session(proj, full_path, reaper.time_precise())
   else
-    current_name = "No active project"
+    current_name = tr("no_active_project")
   end
 end
 
@@ -821,8 +1132,9 @@ local function draw_minimized_pill()
   local pill_w = text_w + dot_space + (pad_x * 2)
   local pill_h = text_h + (pad_y * 2)
 
-  local vp_x, vp_y = reaper.ImGui_Viewport_GetPos(reaper.ImGui_GetMainViewport(ctx))
-  local vp_w, _    = reaper.ImGui_Viewport_GetSize(reaper.ImGui_GetMainViewport(ctx))
+  local main_vp = reaper.ImGui_GetMainViewport(ctx)
+  local vp_x, vp_y = reaper.ImGui_Viewport_GetPos(main_vp)
+  local vp_w, vp_h = reaper.ImGui_Viewport_GetSize(main_vp)
 
   if pill_custom_x == nil or pill_custom_y == nil then
     local right_offset = 435
@@ -835,7 +1147,13 @@ local function draw_minimized_pill()
     pill_custom_y = vp_y + top_offset
   end
 
-  reaper.ImGui_SetNextWindowPos(ctx, pill_custom_x, pill_custom_y, reaper.ImGui_Cond_Always())
+  local clamped_x, clamped_y = clamp_pill_position(pill_custom_x, pill_custom_y, pill_w, pill_h, vp_x, vp_y, vp_w, vp_h)
+  if not pill_pressing then
+    pill_custom_x = clamped_x
+    pill_custom_y = clamped_y
+  end
+
+  reaper.ImGui_SetNextWindowPos(ctx, clamped_x, clamped_y, reaper.ImGui_Cond_Always())
   reaper.ImGui_SetNextWindowSize(ctx, pill_w, pill_h, reaper.ImGui_Cond_Always())
 
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 0, 0)
@@ -874,8 +1192,11 @@ local function draw_minimized_pill()
           pill_dragging = true
         end
         if pill_dragging then
-          pill_custom_x = pill_win_start_x + dx
-          pill_custom_y = pill_win_start_y + dy
+          pill_custom_x, pill_custom_y = clamp_pill_position(
+            pill_win_start_x + dx,
+            pill_win_start_y + dy,
+            pill_w, pill_h, vp_x, vp_y, vp_w, vp_h
+          )
           win_x = pill_custom_x
           win_y = pill_custom_y
         end
@@ -883,7 +1204,9 @@ local function draw_minimized_pill()
         local was_drag = pill_dragging
         pill_pressing = false
         pill_dragging = false
-        if not was_drag and is_hovered then
+        if was_drag then
+          save_pill_position()
+        elseif is_hovered then
           is_minimized = false
           expand_next_frame = true
         end
@@ -893,7 +1216,7 @@ local function draw_minimized_pill()
     if is_hovered or pill_pressing then
       reaper.ImGui_SetMouseCursor(ctx, pill_dragging and reaper.ImGui_MouseCursor_ResizeAll() or reaper.ImGui_MouseCursor_Hand())
       if not pill_pressing then
-        reaper.ImGui_SetTooltip(ctx, current_name .. " — Click to restore or drag anywhere to move")
+        reaper.ImGui_SetTooltip(ctx, current_name .. tr("pill_tip_suffix"))
       end
     end
 
@@ -955,9 +1278,9 @@ local function draw_ui()
     expand_next_frame = false
   end
 
-  reaper.ImGui_SetNextWindowSizeConstraints(ctx, 410, 395, 1200, 1200)
-  reaper.ImGui_SetNextWindowSize(ctx, 520, 465, reaper.ImGui_Cond_FirstUseEver())
-  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.4', true, reaper.ImGui_WindowFlags_NoScrollbar())
+  reaper.ImGui_SetNextWindowSizeConstraints(ctx, 455, 405, 1200, 1200)
+  reaper.ImGui_SetNextWindowSize(ctx, 550, 470, reaper.ImGui_Cond_FirstUseEver())
+  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.5', true, reaper.ImGui_WindowFlags_NoScrollbar())
 
   if open and not visible then
     is_minimized = true
@@ -969,20 +1292,58 @@ local function draw_ui()
   end
 
   if visible then
-    -- HEADER + LOAD ON REAPER STARTUP CHECKBOX
+    -- HEADER + PT/EN SWITCH + LOAD ON REAPER STARTUP CHECKBOX
     reaper.ImGui_PushFont(ctx, font_title)
     reaper.ImGui_TextColored(ctx, 0xFFFFFFFF, "REATIMER")
     reaper.ImGui_PopFont(ctx)
 
     reaper.ImGui_SameLine(ctx)
-    local chk_label = "Load on Reaper startup"
+    local chk_label = tr("load_on_startup")
     local chk_text_w = reaper.ImGui_CalcTextSize(ctx, chk_label)
     local chk_total_w = chk_text_w + 26
+    local lang_btn_w = 28
+    local lang_gap = 2
+    local lang_block_w = (lang_btn_w * 2) + lang_gap
+    local header_gap = 12
+    local right_controls_w = lang_block_w + header_gap + chk_total_w
+
     local hdr_avail_w = reaper.ImGui_GetContentRegionAvail(ctx)
-    if hdr_avail_w > chk_total_w then
-      reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + hdr_avail_w - chk_total_w)
+    if hdr_avail_w > right_controls_w then
+      reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + hdr_avail_w - right_controls_w)
     end
 
+    -- PT / EN Toggle Switch
+    local pt_active = (current_lang == "PT")
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(),        pt_active and 0x267A44FF or 0x262A33FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), pt_active and 0x329E58FF or 0x353B47FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(),  pt_active and 0x1D5E34FF or 0x1F2229FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(),          pt_active and 0xFFFFFFFF or 0x8B949EFF)
+    if reaper.ImGui_Button(ctx, "PT", lang_btn_w, 22) then
+      set_language("PT")
+    end
+    if reaper.ImGui_IsItemHovered(ctx) then
+      reaper.ImGui_SetTooltip(ctx, tr("lang_tip"))
+    end
+    reaper.ImGui_PopStyleColor(ctx, 4)
+
+    reaper.ImGui_SameLine(ctx, 0, lang_gap)
+
+    local en_active = (current_lang == "EN")
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(),        en_active and 0x267A44FF or 0x262A33FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), en_active and 0x329E58FF or 0x353B47FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(),  en_active and 0x1D5E34FF or 0x1F2229FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(),          en_active and 0xFFFFFFFF or 0x8B949EFF)
+    if reaper.ImGui_Button(ctx, "EN", lang_btn_w, 22) then
+      set_language("EN")
+    end
+    if reaper.ImGui_IsItemHovered(ctx) then
+      reaper.ImGui_SetTooltip(ctx, tr("lang_tip"))
+    end
+    reaper.ImGui_PopStyleColor(ctx, 4)
+
+    reaper.ImGui_SameLine(ctx, 0, header_gap)
+
+    -- Load on Startup Checkbox
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBg(), 0x262A33FF)
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgHovered(), 0x353B47FF)
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgActive(), 0x1F2229FF)
@@ -996,7 +1357,7 @@ local function draw_ui()
       end
     end
     if reaper.ImGui_IsItemHovered(ctx) then
-      reaper.ImGui_SetTooltip(ctx, "Automatically launch ReaTimer when REAPER starts (__startup.lua)")
+      reaper.ImGui_SetTooltip(ctx, tr("load_on_startup_tip"))
     end
     reaper.ImGui_PopStyleColor(ctx, 5)
 
@@ -1006,9 +1367,10 @@ local function draw_ui()
     local card_flags = reaper.ImGui_WindowFlags_NoScrollbar() | reaper.ImGui_WindowFlags_NoScrollWithMouse()
     if reaper.ImGui_BeginChild(ctx, "ActiveCard", 0, 126, reaper.ImGui_ChildFlags_Border(), card_flags) then
       if current_session and current_session.is_paused then
-        reaper.ImGui_TextColored(ctx, 0xF2B84BFF, "ACTIVE PROJECT (PAUSED)")
+        local status_header = current_session.paused_by_idle and tr("active_project_idle") or tr("active_project_paused")
+        reaper.ImGui_TextColored(ctx, 0xF2B84BFF, status_header)
       else
-        reaper.ImGui_TextColored(ctx, 0x8B949EFF, "ACTIVE PROJECT")
+        reaper.ImGui_TextColored(ctx, 0x8B949EFF, tr("active_project"))
       end
 
       -- Project Name + RESET & PAUSE / RESUME buttons on the same line
@@ -1030,29 +1392,36 @@ local function draw_ui()
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x353B47FF)
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x495161FF)
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x262B33FF)
-        if reaper.ImGui_Button(ctx, "RESET", reset_btn_w, 24) then
+        if reaper.ImGui_Button(ctx, tr("reset_btn"), reset_btn_w, 24) then
           reset_current_session()
         end
         if reaper.ImGui_IsItemHovered(ctx) then
-          reaper.ImGui_SetTooltip(ctx, "Reset current session timer")
+          reaper.ImGui_SetTooltip(ctx, tr("reset_btn_tip"))
         end
         reaper.ImGui_PopStyleColor(ctx, 3)
 
-        -- PAUSE / RESUME button
+        -- PAUSE / RESUME button (blinks smoothly whenever paused)
         reaper.ImGui_SameLine(ctx, 0, gap_w)
         if current_session.is_paused then
-          reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x267A44FF)
-          reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x329E58FF)
+          local pulse = 0.5 + 0.5 * math.sin(reaper.time_precise() * 5.5)
+          local r_col = math.floor(0x1D + (0x4C - 0x1D) * pulse)
+          local g_col = math.floor(0x63 + (0xE8 - 0x63) * pulse)
+          local b_col = math.floor(0x36 + (0x7A - 0x36) * pulse)
+          local blink_btn_color = (r_col << 24) | (g_col << 16) | (b_col << 8) | 0xFF
+
+          reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), blink_btn_color)
+          reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x4CE87AFF)
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x1D5E34FF)
-          if reaper.ImGui_Button(ctx, "RESUME", pause_btn_w, 24) then
+          reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xFFFFFFFF)
+          if reaper.ImGui_Button(ctx, tr("resume_btn"), pause_btn_w, 24) then
             toggle_pause()
           end
-          reaper.ImGui_PopStyleColor(ctx, 3)
+          reaper.ImGui_PopStyleColor(ctx, 4)
         else
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0xB58222FF)
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0xD99D2BFF)
           reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x8F6519FF)
-          if reaper.ImGui_Button(ctx, "PAUSE", pause_btn_w, 24) then
+          if reaper.ImGui_Button(ctx, tr("pause_btn"), pause_btn_w, 24) then
             toggle_pause()
           end
           reaper.ImGui_PopStyleColor(ctx, 3)
@@ -1071,7 +1440,7 @@ local function draw_ui()
         reaper.ImGui_SetCursorPosY(ctx, reaper.ImGui_GetCursorPosY(ctx) + 14)
         reaper.ImGui_TextColored(
           ctx, 0x8B949EFF,
-          "  |  Started: " .. current_session.date_start .. " at " .. current_session.time_start
+          string.format(tr("started_fmt"), current_session.date_start, current_session.time_start)
         )
       else
         reaper.ImGui_PushFont(ctx, font_timer)
@@ -1086,17 +1455,18 @@ local function draw_ui()
 
     -- SECTION HEADER + CLEAR HISTORY BUTTON
     reaper.ImGui_AlignTextToFramePadding(ctx)
-    reaper.ImGui_TextColored(ctx, 0xC9D1D9FF, "TOTAL ACCUMULATED TIME PER PROJECT")
+    reaper.ImGui_TextColored(ctx, 0xC9D1D9FF, tr("total_per_project"))
 
     reaper.ImGui_SameLine(ctx)
     local avail_w = reaper.ImGui_GetContentRegionAvail(ctx)
-    local btn_w = 115
+    local clear_label = tr("clear_history")
+    local btn_w = math.max(115, reaper.ImGui_CalcTextSize(ctx, clear_label) + 20)
     reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + avail_w - btn_w)
 
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x8F2424FF)
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0xB83232FF)
     reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x6E1919FF)
-    if reaper.ImGui_Button(ctx, "Clear History", btn_w, 24) then
+    if reaper.ImGui_Button(ctx, clear_label, btn_w, 24) then
       open_reset_popup = true
     end
     reaper.ImGui_PopStyleColor(ctx, 3)
@@ -1143,7 +1513,7 @@ local function draw_ui()
 
     -- SCROLLABLE TABLE (Always leaves room for the footer line below)
     local _, avail_h = reaper.ImGui_GetContentRegionAvail(ctx)
-    local footer_reserve = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) + 10
+    local footer_reserve = reaper.ImGui_GetTextLineHeightWithSpacing(ctx) + 12
     local table_h = math.max(85, avail_h - footer_reserve)
 
     local table_flags = reaper.ImGui_TableFlags_RowBg() |
@@ -1152,8 +1522,8 @@ local function draw_ui()
 
     if reaper.ImGui_BeginTable(ctx, "ProjectsTable", 3, table_flags, 0, table_h) then
       reaper.ImGui_TableSetupScrollFreeze(ctx, 0, 1)
-      reaper.ImGui_TableSetupColumn(ctx, "Project", reaper.ImGui_TableColumnFlags_WidthStretch())
-      reaper.ImGui_TableSetupColumn(ctx, "Total Time", reaper.ImGui_TableColumnFlags_WidthFixed(), 90)
+      reaper.ImGui_TableSetupColumn(ctx, tr("col_project"), reaper.ImGui_TableColumnFlags_WidthStretch())
+      reaper.ImGui_TableSetupColumn(ctx, tr("col_total_time"), reaper.ImGui_TableColumnFlags_WidthFixed(), 95)
       reaper.ImGui_TableSetupColumn(ctx, "##Actions", reaper.ImGui_TableColumnFlags_WidthFixed(), 62)
       reaper.ImGui_TableHeadersRow(ctx)
 
@@ -1192,7 +1562,7 @@ local function draw_ui()
           guid_to_delete = p.guid
         end
         if reaper.ImGui_IsItemHovered(ctx) then
-          reaper.ImGui_SetTooltip(ctx, "Delete this project's record")
+          reaper.ImGui_SetTooltip(ctx, tr("delete_record_tip"))
         end
         reaper.ImGui_PopStyleColor(ctx, 4)
 
@@ -1203,7 +1573,7 @@ local function draw_ui()
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x1E222AFF)
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0x8AB4F8FF)
 
-        if reaper.ImGui_SmallButton(ctx, "Log") then
+        if reaper.ImGui_SmallButton(ctx, tr("log_btn")) then
           log_target_guid = p.guid
           log_target_name = p.name
           pdf_status_msg = ""
@@ -1211,7 +1581,7 @@ local function draw_ui()
           open_log_popup = true
         end
         if reaper.ImGui_IsItemHovered(ctx) then
-          reaper.ImGui_SetTooltip(ctx, "View session log")
+          reaper.ImGui_SetTooltip(ctx, tr("view_log_tip"))
         end
         reaper.ImGui_PopStyleColor(ctx, 4)
 
@@ -1225,38 +1595,92 @@ local function draw_ui()
       reaper.ImGui_EndTable(ctx)
     end
 
-    -- FOOTER WITH FILE PATH (Always visible at bottom)
-    reaper.ImGui_TextDisabled(ctx, "File: " .. FILE_NAME)
+    -- FOOTER: FILE PATH (LEFT) + AUTO-PAUSE IDLE CONTROLS (RIGHT)
+    reaper.ImGui_AlignTextToFramePadding(ctx)
+    reaper.ImGui_TextDisabled(ctx, tr("file_label") .. FILE_NAME)
     if reaper.ImGui_IsItemHovered(ctx) then
       reaper.ImGui_SetTooltip(ctx, file_path)
     end
 
+    reaper.ImGui_SameLine(ctx)
+    local idle_chk_label = tr("idle_checkbox")
+    local idle_chk_w = reaper.ImGui_CalcTextSize(ctx, idle_chk_label) + 26
+    local idle_min_label = string.format("%d min", idle_minutes)
+    local idle_min_btn_w = 54
+    local idle_gap = 6
+    local right_footer_w = idle_chk_w + idle_gap + idle_min_btn_w
+
+    local footer_avail_w = reaper.ImGui_GetContentRegionAvail(ctx)
+    if footer_avail_w > right_footer_w then
+      reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + footer_avail_w - right_footer_w)
+    end
+
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBg(), 0x262A33FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgHovered(), 0x353B47FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_FrameBgActive(), 0x1F2229FF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_CheckMark(), 0x4CE87AFF)
+    reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xC9D1D9FF)
+
+    local idle_changed, new_idle_val = reaper.ImGui_Checkbox(ctx, idle_chk_label, idle_enabled)
+    if idle_changed then
+      idle_enabled = new_idle_val
+      save_idle_settings()
+      last_activity_precise = reaper.time_precise()
+    end
+    if reaper.ImGui_IsItemHovered(ctx) then
+      reaper.ImGui_SetTooltip(ctx, tr("idle_checkbox_tip"))
+    end
+    reaper.ImGui_PopStyleColor(ctx, 5)
+
+    reaper.ImGui_SameLine(ctx, 0, idle_gap)
+
+    if idle_enabled then
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x262A33FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x353B47FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x1F2229FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0x4CE87AFF)
+    else
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x1D2026FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x262A33FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x1D2026FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0x555B66FF)
+    end
+    if reaper.ImGui_Button(ctx, idle_min_label, idle_min_btn_w, 22) then
+      cycle_idle_minutes()
+    end
+    if reaper.ImGui_IsItemHovered(ctx) then
+      reaper.ImGui_SetTooltip(ctx, tr("idle_cycle_tip"))
+    end
+    reaper.ImGui_PopStyleColor(ctx, 4)
+
     -- CONFIRMATION MODAL POPUP (CLEAR ALL)
+    local clear_popup_id = tr("confirm_clear_title") .. "###ConfirmClearModal"
     if open_reset_popup then
-      reaper.ImGui_OpenPopup(ctx, "Confirm Clear")
+      reaper.ImGui_OpenPopup(ctx, clear_popup_id)
       open_reset_popup = false
     end
 
     local center_x, center_y = reaper.ImGui_Viewport_GetCenter(reaper.ImGui_GetWindowViewport(ctx))
     reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
 
-    if reaper.ImGui_BeginPopupModal(ctx, "Confirm Clear", nil, reaper.ImGui_WindowFlags_AlwaysAutoResize()) then
-      reaper.ImGui_Text(ctx, "Are you sure you want to delete ALL saved history?")
-      reaper.ImGui_TextColored(ctx, 0xE86A6AFF, "This will reset the current timer and cannot be undone.")
+    if reaper.ImGui_BeginPopupModal(ctx, clear_popup_id, nil, reaper.ImGui_WindowFlags_AlwaysAutoResize()) then
+      reaper.ImGui_Text(ctx, tr("confirm_clear_msg1"))
+      reaper.ImGui_TextColored(ctx, 0xE86A6AFF, tr("confirm_clear_msg2"))
       reaper.ImGui_Spacing(ctx)
       reaper.ImGui_Separator(ctx)
       reaper.ImGui_Spacing(ctx)
 
       reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x9E2A2BFF)
       reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0xC43739FF)
-      if reaper.ImGui_Button(ctx, "Yes, clear all", 130, 28) then
+      local yes_w = math.max(135, reaper.ImGui_CalcTextSize(ctx, tr("yes_clear_all")) + 24)
+      if reaper.ImGui_Button(ctx, tr("yes_clear_all"), yes_w, 28) then
         execute_reset()
         reaper.ImGui_CloseCurrentPopup(ctx)
       end
       reaper.ImGui_PopStyleColor(ctx, 2)
 
       reaper.ImGui_SameLine(ctx)
-      if reaper.ImGui_Button(ctx, "Cancel", 110, 28) then
+      if reaper.ImGui_Button(ctx, tr("cancel_btn"), 110, 28) then
         reaper.ImGui_CloseCurrentPopup(ctx)
       end
 
@@ -1264,8 +1688,9 @@ local function draw_ui()
     end
 
     -- SESSION LOG MODAL POPUP
+    local log_popup_id = tr("session_log_title") .. "###SessionLogModal"
     if open_log_popup then
-      reaper.ImGui_OpenPopup(ctx, "Session Log")
+      reaper.ImGui_OpenPopup(ctx, log_popup_id)
       open_log_popup = false
     end
 
@@ -1273,7 +1698,7 @@ local function draw_ui()
     reaper.ImGui_SetNextWindowSizeConstraints(ctx, 450, 260, 1200, 1200)
     reaper.ImGui_SetNextWindowSize(ctx, 490, 330, reaper.ImGui_Cond_FirstUseEver())
 
-    if reaper.ImGui_BeginPopupModal(ctx, "Session Log", nil, reaper.ImGui_WindowFlags_NoScrollbar()) then
+    if reaper.ImGui_BeginPopupModal(ctx, log_popup_id, nil, reaper.ImGui_WindowFlags_NoScrollbar()) then
       reaper.ImGui_TextColored(ctx, 0x4CE87AFF, log_target_name)
       if pdf_status_msg ~= "" then
         reaper.ImGui_SameLine(ctx)
@@ -1300,10 +1725,10 @@ local function draw_ui()
 
       if reaper.ImGui_BeginTable(ctx, "LogDetailsTable", 4, log_flags, 0, log_table_h) then
         reaper.ImGui_TableSetupScrollFreeze(ctx, 0, 1)
-        reaper.ImGui_TableSetupColumn(ctx, "Date", reaper.ImGui_TableColumnFlags_WidthFixed(), 95)
-        reaper.ImGui_TableSetupColumn(ctx, "Start", reaper.ImGui_TableColumnFlags_WidthFixed(), 80)
-        reaper.ImGui_TableSetupColumn(ctx, "End", reaper.ImGui_TableColumnFlags_WidthFixed(), 80)
-        reaper.ImGui_TableSetupColumn(ctx, "Duration", reaper.ImGui_TableColumnFlags_WidthStretch())
+        reaper.ImGui_TableSetupColumn(ctx, tr("col_date"), reaper.ImGui_TableColumnFlags_WidthFixed(), 95)
+        reaper.ImGui_TableSetupColumn(ctx, tr("col_start"), reaper.ImGui_TableColumnFlags_WidthFixed(), 80)
+        reaper.ImGui_TableSetupColumn(ctx, tr("col_end"), reaper.ImGui_TableColumnFlags_WidthFixed(), 80)
+        reaper.ImGui_TableSetupColumn(ctx, tr("col_duration"), reaper.ImGui_TableColumnFlags_WidthStretch())
         reaper.ImGui_TableHeadersRow(ctx)
 
         for _, entry in ipairs(logs) do
@@ -1330,7 +1755,7 @@ local function draw_ui()
       reaper.ImGui_AlignTextToFramePadding(ctx)
       reaper.ImGui_TextColored(
         ctx, 0xC9D1D9FF,
-        string.format("Entries: %d  |  Total: %s", #logs, format_time(total_log_seconds))
+        string.format(tr("entries_total_fmt"), #logs, format_time(total_log_seconds))
       )
 
       reaper.ImGui_SameLine(ctx)
@@ -1349,20 +1774,20 @@ local function draw_ui()
         pdf_status_path = saved_path
         if ok then
           pdf_status_is_error = false
-          pdf_status_msg = "PDF saved in project´s folder"
+          pdf_status_msg = tr("pdf_saved_msg")
         else
           pdf_status_is_error = true
-          pdf_status_msg = "Error saving PDF"
+          pdf_status_msg = tr("pdf_error_msg")
         end
       end
       if reaper.ImGui_IsItemHovered(ctx) then
-        reaper.ImGui_SetTooltip(ctx, "Export and open log PDF")
+        reaper.ImGui_SetTooltip(ctx, tr("pdf_tip"))
       end
       reaper.ImGui_PopStyleColor(ctx, 3)
 
       -- Close Button
       reaper.ImGui_SameLine(ctx, 0, btn_gap)
-      if reaper.ImGui_Button(ctx, "Close", close_w, 26) then
+      if reaper.ImGui_Button(ctx, tr("close_btn"), close_w, 26) then
         pdf_status_msg = ""
         pdf_status_path = ""
         reaper.ImGui_CloseCurrentPopup(ctx)
@@ -1387,6 +1812,7 @@ end
 local function shutdown()
   if closed then return end
   closed = true
+  save_pill_position()
   finish_session(reaper.time_precise())
 end
 
@@ -1420,9 +1846,11 @@ local function loop()
       current_name = name
       current_session.name = name
     end
+
+    check_user_activity(proj, now)
   else
     finish_session(now)
-    current_name = "No active project"
+    current_name = tr("no_active_project")
   end
 
   local keep_open = draw_ui()
@@ -1440,6 +1868,16 @@ end
 --------------------------------------------------
 
 load_on_startup = is_registered_in_startup()
+
+if load_on_startup then
+  set_load_on_startup(true)
+end
+
+if reaper.GetExtState("ReaperBrasil_ReaTimer", "boot_minimized") == "1" then
+  reaper.DeleteExtState("ReaperBrasil_ReaTimer", "boot_minimized", false)
+  is_minimized = true
+end
+
 load_data()
 
 local proj, full_path = reaper.EnumProjects(-1)
