@@ -1,6 +1,6 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.5 (ReaImGui Interface - PT/EN Bilingual)
+  Version 1.6 (ReaImGui Interface - PT/EN Bilingual)
 
   Logs each work session separately.
 - Detects tab switching
@@ -12,6 +12,7 @@
 - Minimizes into a compact full-area draggable pill with persistent viewport-clamped position
 - Smart optional Idle Auto-Pause (5 / 10 / 15 min) with dead-time subtraction & auto-restore window
 - Option to Load on REAPER startup safely via __startup.lua (starts minimized on REAPER boot)
+- Exit confirmation prompt when clicking the window close (X) button
 - Instant PT / EN language switcher
 - Modern interface with ReaImGui
 
@@ -83,6 +84,11 @@ local STRINGS = {
     confirm_clear_msg1     = "Are you sure you want to delete ALL saved history?",
     confirm_clear_msg2     = "This will reset the current timer and cannot be undone.",
     yes_clear_all          = "Yes, clear all",
+    confirm_close_title    = "Close ReaTimer",
+    confirm_close_msg1     = "Closing ReaTimer will exit the script and stop all session time tracking and logging.",
+    confirm_close_tip      = "(Tip: To minimize into a floating timer pill instead, use the window collapse button.)",
+    confirm_close_msg2     = "Are you sure you want to close the script anyway?",
+    yes_close_script       = "Yes, close",
     cancel_btn             = "Cancel",
     session_log_title      = "Session Log",
     col_date               = "Date",
@@ -142,6 +148,11 @@ local STRINGS = {
     confirm_clear_msg1     = "Tem certeza que deseja apagar TODO o histórico salvo?",
     confirm_clear_msg2     = "Isso zerará o cronômetro atual e não poderá ser desfeito.",
     yes_clear_all          = "Sim, apagar tudo",
+    confirm_close_title    = "Fechar ReaTimer",
+    confirm_close_msg1     = "Fechar o ReaTimer encerrará o script e interromperá toda contagem e registro de tempo das sessões.",
+    confirm_close_tip      = "(Dica: Para apenas minimizar em um mini-visor flutuante, use o botão de recolher da janela.)",
+    confirm_close_msg2     = "Tem certeza que deseja fechar o script mesmo assim?",
+    yes_close_script       = "Sim, fechar",
     cancel_btn             = "Cancelar",
     session_log_title      = "Histórico de Sessões",
     col_date               = "Data",
@@ -183,6 +194,8 @@ local current_session = nil
 local closed = false
 local current_name = tr("no_active_project")
 local open_reset_popup = false
+local open_close_popup = false
+local confirmed_close = false
 local open_log_popup = false
 local log_target_guid = nil
 local log_target_name = ""
@@ -1280,7 +1293,13 @@ local function draw_ui()
 
   reaper.ImGui_SetNextWindowSizeConstraints(ctx, 455, 405, 1200, 1200)
   reaper.ImGui_SetNextWindowSize(ctx, 550, 470, reaper.ImGui_Cond_FirstUseEver())
-  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.5', true, reaper.ImGui_WindowFlags_NoScrollbar())
+  local visible, open = reaper.ImGui_Begin(ctx, 'ReaTimer by Reaper Brasil v1.6', true, reaper.ImGui_WindowFlags_NoScrollbar())
+
+  -- Intercept window X button click to show exit warning confirmation
+  if not open then
+    open = true
+    open_close_popup = true
+  end
 
   if open and not visible then
     is_minimized = true
@@ -1653,6 +1672,47 @@ local function draw_ui()
     end
     reaper.ImGui_PopStyleColor(ctx, 4)
 
+    -- CONFIRMATION MODAL POPUP (CLOSE SCRIPT WARNING)
+    local close_popup_id = tr("confirm_close_title") .. "###ConfirmCloseModal"
+    if open_close_popup then
+      reaper.ImGui_OpenPopup(ctx, close_popup_id)
+      open_close_popup = false
+    end
+
+    local center_x, center_y = reaper.ImGui_Viewport_GetCenter(reaper.ImGui_GetWindowViewport(ctx))
+    reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
+
+    if reaper.ImGui_BeginPopupModal(ctx, close_popup_id, nil, reaper.ImGui_WindowFlags_AlwaysAutoResize()) then
+      reaper.ImGui_PushTextWrapPos(ctx, reaper.ImGui_GetCursorPosX(ctx) + 410)
+      reaper.ImGui_TextColored(ctx, 0xF2B84BFF, tr("confirm_close_msg1"))
+      reaper.ImGui_Spacing(ctx)
+      reaper.ImGui_TextDisabled(ctx, tr("confirm_close_tip"))
+      reaper.ImGui_Spacing(ctx)
+      reaper.ImGui_Text(ctx, tr("confirm_close_msg2"))
+      reaper.ImGui_PopTextWrapPos(ctx)
+
+      reaper.ImGui_Spacing(ctx)
+      reaper.ImGui_Separator(ctx)
+      reaper.ImGui_Spacing(ctx)
+
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x9E2A2BFF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0xC43739FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x6E1919FF)
+      local yes_close_w = math.max(125, reaper.ImGui_CalcTextSize(ctx, tr("yes_close_script")) + 24)
+      if reaper.ImGui_Button(ctx, tr("yes_close_script"), yes_close_w, 28) then
+        confirmed_close = true
+        reaper.ImGui_CloseCurrentPopup(ctx)
+      end
+      reaper.ImGui_PopStyleColor(ctx, 3)
+
+      reaper.ImGui_SameLine(ctx)
+      if reaper.ImGui_Button(ctx, tr("cancel_btn"), 110, 28) then
+        reaper.ImGui_CloseCurrentPopup(ctx)
+      end
+
+      reaper.ImGui_EndPopup(ctx)
+    end
+
     -- CONFIRMATION MODAL POPUP (CLEAR ALL)
     local clear_popup_id = tr("confirm_clear_title") .. "###ConfirmClearModal"
     if open_reset_popup then
@@ -1660,7 +1720,6 @@ local function draw_ui()
       open_reset_popup = false
     end
 
-    local center_x, center_y = reaper.ImGui_Viewport_GetCenter(reaper.ImGui_GetWindowViewport(ctx))
     reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
 
     if reaper.ImGui_BeginPopupModal(ctx, clear_popup_id, nil, reaper.ImGui_WindowFlags_AlwaysAutoResize()) then
@@ -1801,6 +1860,10 @@ local function draw_ui()
 
   reaper.ImGui_PopFont(ctx)
   pop_theme()
+
+  if confirmed_close then
+    return false
+  end
 
   return open
 end
