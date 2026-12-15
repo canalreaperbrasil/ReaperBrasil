@@ -1,6 +1,6 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.0.2(ReaImGui Interface - PT/EN Bilingual)
+  Version 1.0.3 (ReaImGui Interface - PT/EN Bilingual)
 
   Logs each work session separately.
 - Modo de ociosidade aprimorado (piscando minimizado)
@@ -14,6 +14,7 @@
 - Smart optional Idle Auto-Pause (5 / 10 / 15 min) with dead-time subtraction & auto-restore window
 - Option to Load on REAPER startup safely via __startup.lua (starts minimized on REAPER boot)
 - Exit confirmation prompt when clicking the window close (X) button
+- Bulk delete prompt when deleting "Untitled Project" / "Projeto sem título" records
 - Instant PT / EN language switcher
 - Modern interface with ReaImGui
 
@@ -129,7 +130,12 @@ local STRINGS = {
     confirm_clear_title    = "Confirm Clear",
     confirm_clear_msg1     = "Are you sure you want to delete ALL saved history?",
     confirm_clear_msg2     = "This will reset the current timer and cannot be undone.",
-    yes_clear_all          = "Yes, clear all",
+    yes_clear_all              = "Yes, clear all",
+    confirm_del_untitled_title = "Delete Untitled Projects",
+    confirm_del_untitled_msg1  = "There are %d records named \"Untitled Project\".",
+    confirm_del_untitled_msg2  = "Do you want to delete ALL \"Untitled Project\" records or only this one?",
+    delete_all_untitled_btn    = "Delete all (%d)",
+    delete_only_this_btn       = "Only this one",
     confirm_close_title    = "Close ReaTimer",
     confirm_close_msg1     = "Closing ReaTimer will exit the script and stop all session time tracking and logging.",
     confirm_close_tip      = "(Tip: To minimize into a floating timer pill instead, use the window collapse button.)",
@@ -195,7 +201,12 @@ local STRINGS = {
     confirm_clear_title    = "Confirmar Limpeza",
     confirm_clear_msg1     = "Tem certeza que deseja apagar TODO o histórico salvo?",
     confirm_clear_msg2     = "Isso zerará o cronômetro atual e não poderá ser desfeito.",
-    yes_clear_all          = "Sim, apagar tudo",
+    yes_clear_all              = "Sim, apagar tudo",
+    confirm_del_untitled_title = "Excluir Projetos sem Título",
+    confirm_del_untitled_msg1  = "Existem %d registros chamados \"Projeto sem título\".",
+    confirm_del_untitled_msg2  = "Deseja apagar TODOS os registros sem título ou apenas este?",
+    delete_all_untitled_btn    = "Apagar todos (%d)",
+    delete_only_this_btn       = "Apenas este",
     confirm_close_title    = "Fechar ReaTimer",
     confirm_close_msg1     = "Fechar o ReaTimer encerrará o script e interromperá toda contagem e registro de tempo das sessões.",
     confirm_close_tip      = "(Dica: Para apenas minimizar em um mini-visor flutuante, use o botão de recolher da janela.)",
@@ -242,6 +253,9 @@ local current_session = nil
 local closed = false
 local current_name = tr("no_active_project")
 local open_reset_popup = false
+local open_del_untitled_popup = false
+local pending_delete_guid = nil
+local untitled_total_count = 0
 local open_close_popup = false
 local confirmed_close = false
 local open_log_popup = false
@@ -902,6 +916,29 @@ end
 
 local function clean(s)
   return tostring(s or ""):gsub("[\t\r\n]", " ")
+end
+
+local function is_untitled_entry(guid, name)
+  if guid and tostring(guid):match("^unsaved_") then
+    return true
+  end
+  local n = tostring(name or ""):lower()
+  return n == "untitled project" or n == "projeto sem título" or n == "projeto sem titulo"
+end
+
+local function count_untitled_entries()
+  local seen = {}
+  local count = 0
+  for guid, p in pairs(projects) do
+    if is_untitled_entry(guid, p.name) then
+      seen[guid] = true
+      count = count + 1
+    end
+  end
+  if current_session and not seen[current_session.guid] and is_untitled_entry(current_session.guid, current_session.name) then
+    count = count + 1
+  end
+  return count
 end
 
 local function format_time(seconds)
@@ -1597,6 +1634,38 @@ local function delete_project_history(target_guid)
   end
 end
 
+local function delete_all_untitled_history()
+  local kept_lines = {}
+  local f = io.open(file_path, "r")
+  if f then
+    for line in f:lines() do
+      local guid, name = line:match("^([^\t]*)\t([^\t]*)")
+      if guid == "GUID" or not is_untitled_entry(guid, name) then
+        kept_lines[#kept_lines + 1] = line
+      end
+    end
+    f:close()
+
+    local fw = io.open(file_path, "w")
+    if fw then
+      for _, line in ipairs(kept_lines) do
+        fw:write(line .. "\n")
+      end
+      fw:close()
+    end
+  end
+
+  for guid, p in pairs(projects) do
+    if is_untitled_entry(guid, p.name) then
+      projects[guid] = nil
+    end
+  end
+
+  if current_session and is_untitled_entry(current_session.guid, current_session.name) then
+    reset_current_session()
+  end
+end
+
 local function execute_reset()
   local f = io.open(file_path, "w")
   if f then
@@ -1867,7 +1936,8 @@ local function draw_ui()
     local header_h = 48
 
     if logo_img then
-      local orig_w, orig_h = reaper.ImGui_Image_GetSize(logo_img)
+      local ok_sz, orig_w, orig_h = pcall(reaper.ImGui_Image_GetSize, logo_img)
+      if not ok_sz then orig_w, orig_h = nil, nil end
       if orig_w and orig_h and orig_h > 0 then
         local draw_h = header_h
         local draw_w = math.floor(orig_w * (draw_h / orig_h))
@@ -2187,7 +2257,7 @@ local function draw_ui()
       reaper.ImGui_TableSetupColumn(ctx, "##Actions", reaper.ImGui_TableColumnFlags_WidthFixed(), 62)
       reaper.ImGui_TableHeadersRow(ctx)
 
-      local guid_to_delete = nil
+      local entry_to_delete = nil
 
       for i, p in ipairs(sorted) do
         reaper.ImGui_TableNextRow(ctx)
@@ -2219,7 +2289,7 @@ local function draw_ui()
         reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Text(), 0xE86A6AFF)
 
         if reaper.ImGui_SmallButton(ctx, "X") then
-          guid_to_delete = p.guid
+          entry_to_delete = p
         end
         if reaper.ImGui_IsItemHovered(ctx) then
           reaper.ImGui_SetTooltip(ctx, tr("delete_record_tip"))
@@ -2248,8 +2318,18 @@ local function draw_ui()
         reaper.ImGui_PopID(ctx)
       end
 
-      if guid_to_delete then
-        delete_project_history(guid_to_delete)
+      if entry_to_delete then
+        if is_untitled_entry(entry_to_delete.guid, entry_to_delete.name) then
+          untitled_total_count = count_untitled_entries()
+          if untitled_total_count > 1 then
+            pending_delete_guid = entry_to_delete.guid
+            open_del_untitled_popup = true
+          else
+            delete_project_history(entry_to_delete.guid)
+          end
+        else
+          delete_project_history(entry_to_delete.guid)
+        end
       end
 
       reaper.ImGui_EndTable(ctx)
@@ -2348,6 +2428,58 @@ local function draw_ui()
 
       reaper.ImGui_SameLine(ctx)
       if reaper.ImGui_Button(ctx, tr("cancel_btn"), 110, 28) then
+        reaper.ImGui_CloseCurrentPopup(ctx)
+      end
+
+      reaper.ImGui_EndPopup(ctx)
+    end
+
+    -- CONFIRMATION MODAL POPUP (DELETE UNTITLED PROJECTS)
+    local del_untitled_popup_id = tr("confirm_del_untitled_title") .. "###ConfirmDelUntitledModal"
+    if open_del_untitled_popup then
+      reaper.ImGui_OpenPopup(ctx, del_untitled_popup_id)
+      open_del_untitled_popup = false
+    end
+
+    reaper.ImGui_SetNextWindowPos(ctx, center_x, center_y, reaper.ImGui_Cond_Appearing(), 0.5, 0.5)
+
+    if reaper.ImGui_BeginPopupModal(ctx, del_untitled_popup_id, nil, reaper.ImGui_WindowFlags_AlwaysAutoResize()) then
+      reaper.ImGui_Text(ctx, string.format(tr("confirm_del_untitled_msg1"), untitled_total_count))
+      reaper.ImGui_TextColored(ctx, 0xF2B84BFF, tr("confirm_del_untitled_msg2"))
+      reaper.ImGui_Spacing(ctx)
+      reaper.ImGui_Separator(ctx)
+      reaper.ImGui_Spacing(ctx)
+
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x9E2A2BFF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0xC43739FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x6E1919FF)
+      local del_all_lbl = string.format(tr("delete_all_untitled_btn"), untitled_total_count)
+      local del_all_w = math.max(135, reaper.ImGui_CalcTextSize(ctx, del_all_lbl) + 22)
+      if reaper.ImGui_Button(ctx, del_all_lbl, del_all_w, 28) then
+        delete_all_untitled_history()
+        pending_delete_guid = nil
+        reaper.ImGui_CloseCurrentPopup(ctx)
+      end
+      reaper.ImGui_PopStyleColor(ctx, 3)
+
+      reaper.ImGui_SameLine(ctx)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Button(), 0x353B47FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonHovered(), 0x495161FF)
+      reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_ButtonActive(), 0x262B33FF)
+      local del_one_lbl = tr("delete_only_this_btn")
+      local del_one_w = math.max(115, reaper.ImGui_CalcTextSize(ctx, del_one_lbl) + 22)
+      if reaper.ImGui_Button(ctx, del_one_lbl, del_one_w, 28) then
+        if pending_delete_guid then
+          delete_project_history(pending_delete_guid)
+          pending_delete_guid = nil
+        end
+        reaper.ImGui_CloseCurrentPopup(ctx)
+      end
+      reaper.ImGui_PopStyleColor(ctx, 3)
+
+      reaper.ImGui_SameLine(ctx)
+      if reaper.ImGui_Button(ctx, tr("cancel_btn"), 100, 28) then
+        pending_delete_guid = nil
         reaper.ImGui_CloseCurrentPopup(ctx)
       end
 
