@@ -1,8 +1,9 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.0.1(ReaImGui Interface - PT/EN Bilingual)
+  Version 1.0.2(ReaImGui Interface - PT/EN Bilingual)
 
   Logs each work session separately.
+- Modo de ociosidade aprimorado (piscando minimizado)
 - Detects tab switching
 - Records start and end times
 - Calculates duration of each period
@@ -252,6 +253,7 @@ local pdf_status_is_error = false
 local is_minimized = false
 local search_query = ""
 local expand_next_frame = false
+local focus_next_frame = false
 local load_on_startup = false
 
 -- Idle auto-pause settings & activity tracking state
@@ -1483,13 +1485,12 @@ local function trigger_idle_pause(now, idle_limit_sec)
   current_session.is_paused = true
   current_session.paused_by_idle = true
 
-  -- Restore full window if currently minimized to pill
-  if is_minimized then
-    is_minimized = false
-    expand_next_frame = true
-    pill_pressing = false
-    pill_dragging = false
-  end
+  -- Restore and bring full window to front unconditionally when idle triggers
+  is_minimized = false
+  expand_next_frame = true
+  focus_next_frame = true
+  pill_pressing = false
+  pill_dragging = false
 end
 
 local function check_user_activity(proj, now)
@@ -1685,11 +1686,26 @@ local function draw_minimized_pill()
   reaper.ImGui_SetNextWindowPos(ctx, clamped_x, clamped_y, reaper.ImGui_Cond_Always())
   reaper.ImGui_SetNextWindowSize(ctx, pill_w, pill_h, reaper.ImGui_Cond_Always())
 
+  local is_idle_paused = current_session and current_session.is_paused and current_session.paused_by_idle
+  local pill_pulse = is_idle_paused and (0.5 + 0.5 * math.sin(reaper.time_precise() * 5.5)) or 1.0
+
+  local pill_border_color = 0x329E58FF
+  if is_paused then
+    if is_idle_paused then
+      local br = math.floor(0x6E + (0xF2 - 0x6E) * pill_pulse)
+      local bg = math.floor(0x4E + (0xB8 - 0x4E) * pill_pulse)
+      local bb = math.floor(0x16 + (0x4B - 0x16) * pill_pulse)
+      pill_border_color = (br << 24) | (bg << 16) | (bb << 8) | 0xFF
+    else
+      pill_border_color = 0xB58222FF
+    end
+  end
+
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowPadding(), 0, 0)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowRounding(), 6)
   reaper.ImGui_PushStyleVar(ctx, reaper.ImGui_StyleVar_WindowBorderSize(), 1)
   reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_WindowBg(), 0x16181DF2)
-  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(), is_paused and 0xB58222FF or 0x329E58FF)
+  reaper.ImGui_PushStyleColor(ctx, reaper.ImGui_Col_Border(), pill_border_color)
 
   local pill_flags = reaper.ImGui_WindowFlags_NoTitleBar() |
                      reaper.ImGui_WindowFlags_NoResize() |
@@ -1762,8 +1778,20 @@ local function draw_minimized_pill()
       )
     end
 
-    local dot_color = is_paused and 0xF2B84BFF or 0x4CE87AFF
-    local txt_color = is_paused and 0xF2B84BFF or 0xFFFFFFFF
+    local dot_color = 0x4CE87AFF
+    local txt_color = 0xFFFFFFFF
+    if is_paused then
+      if is_idle_paused then
+        local dr = math.floor(0x7A + (0xFF - 0x7A) * pill_pulse)
+        local dg = math.floor(0x56 + (0xD2 - 0x56) * pill_pulse)
+        local db = math.floor(0x18 + (0x4C - 0x18) * pill_pulse)
+        dot_color = (dr << 24) | (dg << 16) | (db << 8) | 0xFF
+        txt_color = dot_color
+      else
+        dot_color = 0xF2B84BFF
+        txt_color = 0xF2B84BFF
+      end
+    end
 
     reaper.ImGui_DrawList_AddCircleFilled(
       draw_list,
@@ -1805,6 +1833,13 @@ local function draw_ui()
   if expand_next_frame then
     reaper.ImGui_SetNextWindowCollapsed(ctx, false, reaper.ImGui_Cond_Always())
     expand_next_frame = false
+  end
+
+  if focus_next_frame then
+    if reaper.ImGui_SetNextWindowFocus then
+      reaper.ImGui_SetNextWindowFocus(ctx)
+    end
+    focus_next_frame = false
   end
 
   reaper.ImGui_SetNextWindowSizeConstraints(ctx, 455, 460, 1200, 1200)
