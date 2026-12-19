@@ -1,7 +1,7 @@
 --[[
   ReaTimer by Reaper Brasil
-  Version 1.0.3 (ReaImGui Interface - PT/EN Bilingual)
-
+  Version 1.0.4 (ReaImGui Interface - PT/EN Bilingual)
+-Quando não tiver o ReaImgui ele já pergunta e busca por ele
   Logs each work session separately.
 - Modo de ociosidade aprimorado (piscando minimizado)
 - Detects tab switching
@@ -43,12 +43,25 @@ local has_native_imgui = (reaper.ImGui_CreateContext ~= nil)
 local has_builtin_imgui = (reaper.ImGui_GetBuiltinPath ~= nil)
 
 if not has_native_imgui and not imgui_path and not has_builtin_imgui then
-  reaper.ShowMessageBox(
-    "This script requires the ReaImGui extension.\n" ..
-    "Este script requer a extensão ReaImGui.\n\n" ..
-    "Install via ReaPack (Extensions > ReaPack > Browse packages > ReaImGui) or the Reaper Brasil installer and restart REAPER.",
-    "Reaper Brasil - Missing Requirement / Requisito Ausente", 0
-  )
+  if reaper.ReaPack_BrowsePackages then
+    local choice = reaper.ShowMessageBox(
+      "This script requires the ReaImGui extension.\n" ..
+      "Este script requer a extensão ReaImGui.\n\n" ..
+      "Open ReaPack now to install \"ReaImGui: ReaScript binding for Dear ImGui\"?\n" ..
+      "Abrir o ReaPack agora para instalar o \"ReaImGui: ReaScript binding for Dear ImGui\"?",
+      "Reaper Brasil - Missing Requirement / Requisito Ausente", 4 -- Yes / No
+    )
+    if choice == 6 then -- IDYES
+      reaper.ReaPack_BrowsePackages("ReaImGui: ReaScript binding for Dear ImGui")
+    end
+  else
+    reaper.ShowMessageBox(
+      "This script requires the ReaImGui extension.\n" ..
+      "Este script requer a extensão ReaImGui.\n\n" ..
+      "Install via ReaPack (Extensions > ReaPack > Browse packages > ReaImGui) or the Reaper Brasil installer and restart REAPER.",
+      "Reaper Brasil - Missing Requirement / Requisito Ausente", 0
+    )
+  end
   return
 end
 
