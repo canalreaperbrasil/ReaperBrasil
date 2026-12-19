@@ -57,7 +57,7 @@ IMPORTANTE: Requer a extens\'e3o ReaImGui instalada via ReaPack.\par
 IMPORTANT: Requires the ReaImGui extension installed via ReaPack.\par
 }]]></description>
 </metadata>
-  <version name="1.0" author="Reaper Brasil" time="17-12-2026">
+  <version name="1.0.0" author="Reaper Brasil" time="17-12-2026">
             <source main="main" file="Roteador Reaper Brasil.lua">https://github.com/canalreaperbrasil/ReaperBrasil/raw/refs/heads/main/Scripts/Roteador%20Reaper%20Brasil.lua</source>
             <source file="roteador_logo.png">https://github.com/canalreaperbrasil/ReaperBrasil/raw/refs/heads/main/Scripts/roteador_logo.png</source>
       </version>
