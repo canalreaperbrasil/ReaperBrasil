@@ -1,16 +1,33 @@
 -- @description Roteador Reaper Brasil
 -- @author Reaper Brasil
--- @version 1.0.4
--- @about Utilitário de roteamento rápido para REAPER com interface ReaImGui moderna (Deep Midnight Blue + Custom DrawList UI), layout compacto e denso, bilíngue (PT/EN), banner gráfico, ícones de Vídeo Tutorial e Manual, Modo Reduzido, Folder, Sidechain (Áudio + MIDI), Processamento Paralelo, Canais Auxiliares (com opção -inf memorizada por canal), Reordenação por Drag & Drop, Restaurar Fábrica e Executar ao Iniciar. NOVO DESIGN
+-- @version 1.0.6
+-- @about Utilitário de roteamento rápido para REAPER com interface ReaImGui moderna (Deep Midnight Blue + Custom DrawList UI), layout compacto e denso, bilíngue (PT/EN), banner gráfico, ícones de Vídeo Tutorial e Manual, Modo Reduzido, Folder, Sidechain (Áudio + MIDI), Processamento Paralelo, Canais Auxiliares (com opção -inf memorizada por canal), Reordenação por Drag & Drop, Restaurar Fábrica e Executar ao Iniciar. Verifica e abre o ReaPack automaticamente caso o ReaImGui não esteja instalado.
 -- @provides
 --   [nomain] roteador_logo.png
 
+--------------------------------------------------
+-- VERIFICAÇÃO DO REAIMGUI + REAPACK (SEM SHIMS)
+--------------------------------------------------
 if not reaper.ImGui_CreateContext then
-    reaper.ShowMessageBox(
-        "A extensão ReaImGui não encontrada.\nInstale-a pelo ReaPack ou pelo Instalador do Roteador Reaper Brasil.\n\nReaImGui extension not found.\nPlease install it via ReaPack or the Roteador Reaper Brasil Installer.",
-        "Roteador Reaper Brasil - Erro / Error",
-        0
-    )
+    if reaper.ReaPack_BrowsePackages then
+        local choice = reaper.ShowMessageBox(
+            "This script requires the ReaImGui extension.\n" ..
+            "Este script requer a extensão ReaImGui.\n\n" ..
+            "Open ReaPack now to install \"ReaImGui: ReaScript binding for Dear ImGui\"?\n" ..
+            "Abrir o ReaPack agora para instalar o \"ReaImGui: ReaScript binding for Dear ImGui\"?",
+            "Roteador Reaper Brasil - Missing Requirement / Requisito Ausente", 4 -- Sim / Não
+        )
+        if choice == 6 then -- Clicou em Sim / OK
+            reaper.ReaPack_BrowsePackages("ReaImGui: ReaScript binding for Dear ImGui")
+        end
+    else
+        reaper.ShowMessageBox(
+            "This script requires the ReaImGui extension.\n" ..
+            "Este script requer a extensão ReaImGui.\n\n" ..
+            "Install ReaPack and then install ReaImGui, or use the Reaper Brasil installer.",
+            "Roteador Reaper Brasil - Missing Requirement / Requisito Ausente", 0
+        )
+    end
     return
 end
 
@@ -101,6 +118,14 @@ local font_small   = reaper.ImGui_CreateFont("Segoe UI", 12)
 reaper.ImGui_Attach(ctx, font_regular)
 reaper.ImGui_Attach(ctx, font_bold)
 reaper.ImGui_Attach(ctx, font_small)
+
+-- Helper compatível com ReaImGui v0.10+ (3 args) e v0.9.x (2 args)
+local function PushFontSafe(font, size)
+    local ok = pcall(reaper.ImGui_PushFont, ctx, font, size)
+    if not ok then
+        reaper.ImGui_PushFont(ctx, font)
+    end
+end
 
 -- ============================================================================
 -- PALETA DE CORES: DEEP MIDNIGHT BLUE + MODERN STUDIO GLOW
@@ -527,12 +552,12 @@ local function DrawSectionHeader(accent_col, title_text, compact_mode)
 
     reaper.ImGui_SetCursorPosX(ctx, reaper.ImGui_GetCursorPosX(ctx) + 13)
     if compact_mode then
-        reaper.ImGui_PushFont(ctx, font_small, 12)
+        PushFontSafe(font_small, 12)
         reaper.ImGui_TextColored(ctx, accent_col, title_text)
         reaper.ImGui_PopFont(ctx)
     else
         reaper.ImGui_AlignTextToFramePadding(ctx)
-        reaper.ImGui_PushFont(ctx, font_bold, 15)
+        PushFontSafe(font_bold, 15)
         reaper.ImGui_TextColored(ctx, accent_col, title_text)
         reaper.ImGui_PopFont(ctx)
     end
@@ -2675,7 +2700,7 @@ local function DrawFXConfigModal()
 
         local list_h = 300
 
-        reaper.ImGui_PushFont(ctx, font_bold, 15)
+        PushFontSafe(font_bold, 15)
         reaper.ImGui_TextColored(ctx, THEME.accent_cyan, string.format(T("fx_col_available"), #filtered_fx))
         reaper.ImGui_SameLine(ctx, 405)
         reaper.ImGui_TextColored(ctx, 0x4ADE80FF, string.format(T("fx_col_selected"), #card.fx_list))
@@ -3219,7 +3244,7 @@ local function DrawExpandedModeUI()
     local has_banner = DrawHeaderBanner(banner_h, max_banner_w)
     if not has_banner then
         reaper.ImGui_AlignTextToFramePadding(ctx)
-        reaper.ImGui_PushFont(ctx, font_bold, 15)
+        PushFontSafe(font_bold, 15)
         reaper.ImGui_TextColored(ctx, THEME.accent_cyan, T("window_title"))
         reaper.ImGui_PopFont(ctx)
         reaper.ImGui_SameLine(ctx, 0, 8)
@@ -3849,7 +3874,7 @@ local function Loop()
 
     MonitorPluginEditingWindow()
 
-    reaper.ImGui_PushFont(ctx, font_regular, 14)
+    PushFontSafe(font_regular, 14)
     PushMidnightBlueTheme()
 
     if is_compact_mode then
